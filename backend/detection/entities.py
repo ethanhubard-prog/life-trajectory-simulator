@@ -11,16 +11,18 @@ Becomes:
         "gains": 16000
     })
 
-The detection can work in two modes:
-1. Local (rule-based) — Fast, works offline, limited accuracy
-2. AI-powered — Uses Claude API for complex cases
+Detection modes:
+1. Fuzzy matching — Handles typos (PAE→PEA, assurnace→assurance)
+2. Regex patterns — Precise extraction of amounts, dates, etc.
+3. AI-powered (future) — Ollama for complex/ambiguous cases
 """
 
 from dataclasses import dataclass, field
-from decimal import Decimal
 from enum import Enum
 import re
-from typing import Any, Optional
+from typing import Any
+
+from rapidfuzz import fuzz, process
 
 
 class EntityType(str, Enum):
@@ -32,6 +34,191 @@ class EntityType(str, Enum):
     STATUS = "status"          # Student, employed, freelance
     PROPERTY = "property"      # Real estate
     PROJECT = "project"        # Life projects (Akiya, startup, etc.)
+
+
+# === FUZZY MATCHING CONFIGURATION ===
+# Known terms for fuzzy matching (handles typos)
+FUZZY_TERMS = {
+    # Envelopes
+    "envelope": {
+        "pea": ["pea", "pae", "plan epargne action", "plan d'epargne en actions"],
+        "av": ["assurance vie", "assurance-vie", "av", "assurnace vie", "asurence vie"],
+        "per": ["per", "plan epargne retraite", "perp", "perin", "percol"],
+        "cto": ["cto", "compte titre", "compte-titre", "compte titres ordinaire"],
+        "livret": ["livret a", "livret", "ldds", "lep", "livret jeune"],
+    },
+    # Debts
+    "debt": {
+        "student_loan": ["pret etudiant", "prêt étudiant", "emprunt etudiant", "credit etudiant"],
+        "mortgage": ["pret immobilier", "prêt immobilier", "credit immo", "emprunt maison"],
+        "consumer": ["credit conso", "pret conso", "credit consommation", "pret auto"],
+    },
+    # Status
+    "status": {
+        "student": ["etudiant", "étudiant", "etudiante", "étudiante"],
+        "employed": ["salarie", "salarié", "salariée", "cdi", "en cdi"],
+        "employed_temp": ["cdd", "en cdd", "interim", "intérim"],
+        "freelance": ["freelance", "independant", "indépendant", "indépendante"],
+        "micro_entrepreneur": ["auto entrepreneur", "auto-entrepreneur", "micro entrepreneur"],
+        "unemployed": ["chomage", "chômage", "demandeur emploi", "sans emploi"],
+    }
+}
+
+# Minimum confidence threshold for fuzzy matches
+FUZZY_THRESHOLD = 75  # 75% similarity required
+
+
+class FuzzyMatcher:
+    """
+    Fuzzy string matching for financial terms.
+
+    Handles typos like:
+    - "PAE" → "PEA" (transposition)
+    - "assurnace vie" → "assurance vie" (typo)
+    - "pret etudant" → "prêt étudiant" (missing accent + typo)
+    """
+
+    def __init__(self, threshold: int = FUZZY_THRESHOLD):
+        self.threshold = threshold
+        self._build_index()
+
+    def _build_index(self):
+        """Build flat index of all known terms."""
+        self.term_index: dict[str, tuple[str, str]] = {}  # term -> (category, subtype)
+
+        for category, subtypes in FUZZY_TERMS.items():
+            for subtype, variants in subtypes.items():
+                for variant in variants:
+                    self.term_index[variant.lower()] = (category, subtype)
+
+    def find_match(self, text: str) -> list[tuple[str, str, int, str]]:
+        """
+        Find all fuzzy matches in text.
+
+        Returns:
+            List of (category, subtype, confidence, matched_text) tuples
+        """
+        matches = []
+        text_lower = text.lower()
+
+        # Try to find each known term in the text
+        for term, (category, subtype) in self.term_index.items():
+            # Use partial ratio for substring matching
+            result = process.extractOne(
+                term,
+                [text_lower],
+                scorer=fuzz.partial_ratio,
+                score_cutoff=self.threshold
+            )
+
+            if result:
+                score = result[1]
+                # Find approximate position of match
+                matched_text = self._find_matched_substring(text_lower, term)
+                if matched_text:
+                    # Get position for overlap detection
+                    pos = text_lower.find(matched_text)
+                    matches.append((category, subtype, score, matched_text, pos))
+
+        # Remove duplicates and overlapping matches
+        unique_matches = self._filter_overlapping_matches(matches)
+
+        return unique_matches
+
+    def _filter_overlapping_matches(
+        self, matches: list[tuple[str, str, int, str, int]]
+    ) -> list[tuple[str, str, int, str]]:
+        """
+        Filter out overlapping and duplicate matches.
+
+        Rules:
+        1. Keep highest confidence per (category, subtype)
+        2. If two matches overlap in text, keep the longer/more specific one
+        3. "etudiant" in "pret etudiant" should not match status
+        """
+        # First pass: dedupe by (category, subtype)
+        by_key: dict[tuple[str, str], tuple[str, str, int, str, int]] = {}
+        for cat, sub, score, matched, pos in matches:
+            key = (cat, sub)
+            if key not in by_key or score > by_key[key][2]:
+                by_key[key] = (cat, sub, score, matched, pos)
+
+        candidates = list(by_key.values())
+
+        # Second pass: remove overlapping matches (prefer debt over status when overlapping)
+        # This handles "pret etudiant" matching both debt and student status
+        filtered = []
+        used_ranges: list[tuple[int, int, str]] = []  # (start, end, category)
+
+        # Sort by: category priority (debt > status), then by confidence descending
+        priority = {"debt": 0, "envelope": 1, "status": 2}
+        candidates.sort(key=lambda x: (priority.get(x[0], 99), -x[2]))
+
+        # Track which subtypes we've already matched per category
+        matched_subtypes: dict[str, set[str]] = {}
+
+        # Conflicting subtypes (only one should match)
+        conflicts = {
+            "employed": {"employed_temp"},  # CDI conflicts with CDD
+            "employed_temp": {"employed"},
+        }
+
+        for cat, sub, score, matched, pos in candidates:
+            match_start = pos
+            match_end = pos + len(matched)
+
+            # Check if this overlaps with existing matches
+            overlaps = False
+            for start, end, existing_cat in used_ranges:
+                # Check overlap
+                if match_start < end and match_end > start:
+                    # Overlaps! Only allow if same category
+                    if cat != existing_cat:
+                        overlaps = True
+                        break
+
+            # Check for conflicting subtypes already matched
+            if cat not in matched_subtypes:
+                matched_subtypes[cat] = set()
+
+            conflicting = conflicts.get(sub, set())
+            if conflicting & matched_subtypes[cat]:
+                # A conflicting subtype already matched, skip this one
+                continue
+
+            if not overlaps:
+                filtered.append((cat, sub, score, matched))
+                used_ranges.append((match_start, match_end, cat))
+                matched_subtypes[cat].add(sub)
+
+        return filtered
+
+    def _find_matched_substring(self, text: str, term: str) -> str | None:
+        """Find the substring in text that best matches term."""
+        words = text.split()
+        term_words = term.split()
+        term_len = len(term_words)
+
+        best_match = None
+        best_score = 0
+
+        # Slide window over text
+        for i in range(len(words) - term_len + 1):
+            window = " ".join(words[i:i + term_len])
+            score = fuzz.ratio(window, term)
+            if score > best_score and score >= self.threshold:
+                best_score = score
+                best_match = window
+
+        # Also try single words for short terms
+        if term_len == 1:
+            for word in words:
+                score = fuzz.ratio(word, term)
+                if score > best_score and score >= self.threshold:
+                    best_score = score
+                    best_match = word
+
+        return best_match
 
 
 @dataclass
@@ -87,17 +274,20 @@ class EntityDetector:
     """
     Detects financial entities from natural language text.
 
-    Uses pattern matching for common French financial terms.
-    For complex cases, can be extended with AI detection.
+    Uses a hybrid approach:
+    1. Fuzzy matching — Catches typos (PAE→PEA, assurnace→assurance)
+    2. Regex patterns — Extracts amounts, dates, rates
 
     Example usage:
         detector = EntityDetector()
-        entities = detector.detect("J'ai un PEA chez Boursorama avec 25000€")
+        entities = detector.detect("J'ai un PAE chez Boursorama avec 25000€")
         # Returns: [DetectedEntity(type=ENVELOPE, subtype="PEA", ...)]
+        # Note: "PAE" typo is corrected to "PEA"
     """
 
-    def __init__(self):
-        """Initialize with detection patterns."""
+    def __init__(self, fuzzy_threshold: int = FUZZY_THRESHOLD):
+        """Initialize with fuzzy matcher and regex patterns."""
+        self.fuzzy_matcher = FuzzyMatcher(threshold=fuzzy_threshold)
         self._setup_patterns()
 
     def _setup_patterns(self):
@@ -220,6 +410,10 @@ class EntityDetector:
         """
         Detect all financial entities in a text.
 
+        Uses hybrid approach:
+        1. Fuzzy matching for entity types (handles typos)
+        2. Regex for extracting amounts, rates, dates
+
         Args:
             text: User message in French
 
@@ -229,22 +423,99 @@ class EntityDetector:
         entities = []
         text_lower = text.lower()
 
-        # Detect envelopes (PEA, AV, etc.)
-        entities.extend(self._detect_envelopes(text, text_lower))
+        # Step 1: Fuzzy matching for entity detection (handles typos)
+        fuzzy_matches = self.fuzzy_matcher.find_match(text)
 
-        # Detect debts
-        entities.extend(self._detect_debts(text, text_lower))
+        for category, subtype, confidence, matched_text in fuzzy_matches:
+            entity = self._create_entity_from_fuzzy(
+                category, subtype, confidence / 100.0, matched_text, text
+            )
+            if entity:
+                entities.append(entity)
 
-        # Detect status
-        entities.extend(self._detect_status(text, text_lower))
+        # Step 2: If no fuzzy matches, fall back to regex (for edge cases)
+        if not entities:
+            entities.extend(self._detect_envelopes(text, text_lower))
+            entities.extend(self._detect_debts(text, text_lower))
+            entities.extend(self._detect_status(text, text_lower))
 
-        # Extract amounts and enrich entities
+        # Step 3: Extract amounts and enrich entities (always use regex)
         self._extract_amounts(text, entities)
 
-        # Identify missing required fields
+        # Step 4: Extract broker names (regex for "chez X")
+        self._extract_brokers(text, entities)
+
+        # Step 5: Identify missing required fields
         self._identify_missing_fields(entities)
 
         return entities
+
+    def _create_entity_from_fuzzy(
+        self, category: str, subtype: str, confidence: float, matched_text: str, full_text: str
+    ) -> DetectedEntity | None:
+        """Create a DetectedEntity from a fuzzy match."""
+
+        # Map category to EntityType
+        type_map = {
+            "envelope": EntityType.ENVELOPE,
+            "debt": EntityType.DEBT,
+            "status": EntityType.STATUS,
+        }
+
+        entity_type = type_map.get(category)
+        if not entity_type:
+            return None
+
+        # Friendly names
+        name_map = {
+            # Envelopes
+            "pea": "PEA",
+            "av": "Assurance Vie",
+            "per": "PER",
+            "cto": "Compte-Titres",
+            "livret": "Livret",
+            # Debts
+            "student_loan": "Prêt étudiant",
+            "mortgage": "Prêt immobilier",
+            "consumer": "Crédit consommation",
+            # Status
+            "student": "Étudiant",
+            "employed": "Salarié CDI",
+            "employed_temp": "Salarié CDD",
+            "freelance": "Freelance",
+            "micro_entrepreneur": "Auto-entrepreneur",
+            "unemployed": "Demandeur d'emploi",
+        }
+
+        return DetectedEntity(
+            type=entity_type,
+            subtype=subtype.upper() if entity_type == EntityType.ENVELOPE else subtype,
+            name=name_map.get(subtype, subtype),
+            attributes={},
+            confidence=confidence,
+            source_text=matched_text,
+        )
+
+    def _extract_brokers(self, text: str, entities: list[DetectedEntity]) -> None:
+        """Extract broker names for envelope entities using 'chez X' pattern."""
+        broker_pattern = re.compile(r"chez\s+(\w+)", re.IGNORECASE)
+
+        for entity in entities:
+            if entity.type == EntityType.ENVELOPE and "broker" not in entity.attributes:
+                # Find "chez X" near the entity's source text
+                entity_pos = text.lower().find(entity.source_text.lower())
+                if entity_pos == -1:
+                    entity_pos = 0
+
+                # Look for broker within 100 chars after entity mention
+                search_region = text[entity_pos:entity_pos + 100]
+                match = broker_pattern.search(search_region)
+                if match:
+                    broker = match.group(1).capitalize()
+                    # Filter out common false positives
+                    if broker.lower() not in ["de", "le", "la", "les", "un", "une", "des", "mon", "ma"]:
+                        entity.attributes["broker"] = broker
+                        entity.name = f"{entity.name} {broker}"
 
     def _detect_envelopes(self, text: str, text_lower: str) -> list[DetectedEntity]:
         """Detect investment envelopes (PEA, AV, PER, CTO)."""

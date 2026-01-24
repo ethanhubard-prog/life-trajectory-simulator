@@ -237,6 +237,69 @@ class TestComplexScenarios:
         assert loan is not None
 
 
+class TestFuzzyMatching:
+    """Tests for fuzzy matching / typo tolerance."""
+
+    def setup_method(self):
+        self.detector = EntityDetector()
+
+    def test_pea_typo_pae(self):
+        """Detects PEA even when typed as PAE (transposition)."""
+        entities = self.detector.detect("J'ai un PAE chez Yomoni")
+
+        assert len(entities) == 1
+        assert entities[0].type == EntityType.ENVELOPE
+        assert entities[0].subtype == "PEA"
+        assert entities[0].attributes.get("broker") == "Yomoni"
+
+    def test_assurance_vie_typo(self):
+        """Detects assurance vie with typo."""
+        entities = self.detector.detect("J'ai une assurnace vie")
+
+        assert len(entities) == 1
+        assert entities[0].subtype == "AV"
+
+    def test_pret_etudiant_no_accents(self):
+        """Detects pret etudiant without accents."""
+        entities = self.detector.detect("Mon pret etudiant de 30000 euros")
+
+        assert len(entities) == 1
+        assert entities[0].type == EntityType.DEBT
+        assert entities[0].subtype == "student_loan"
+        assert entities[0].attributes.get("amount") == 30000
+
+    def test_pret_etudiant_no_false_positive_student(self):
+        """'pret etudiant' should NOT trigger student status."""
+        entities = self.detector.detect("Mon pret etudiant de 50000 euros")
+
+        # Should only have debt, not status
+        assert len(entities) == 1
+        assert entities[0].type == EntityType.DEBT
+
+    def test_cdi_no_false_positive_cdd(self):
+        """CDI should NOT also match CDD."""
+        entities = self.detector.detect("Je suis salarie en CDI")
+
+        # Should only have one status
+        status_entities = [e for e in entities if e.type == EntityType.STATUS]
+        assert len(status_entities) == 1
+        assert status_entities[0].subtype == "employed"
+
+    def test_salarie_no_accent(self):
+        """Detects salarie without accent."""
+        entities = self.detector.detect("Je suis salarie")
+
+        assert len(entities) == 1
+        assert entities[0].subtype == "employed"
+
+    def test_freelance_independant(self):
+        """Detects independant as freelance."""
+        entities = self.detector.detect("Je suis independant")
+
+        assert len(entities) == 1
+        assert entities[0].subtype == "freelance"
+
+
 if __name__ == "__main__":
     import pytest
     pytest.main([__file__, "-v"])

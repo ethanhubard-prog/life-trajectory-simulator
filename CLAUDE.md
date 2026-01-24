@@ -62,8 +62,8 @@ Avant chaque tâche:
 ## Phases
 
 - [x] **Phase 1**: Financial Engine Core
-- [ ] **Phase 2**: Entity Detection (Fuzzy + Ollama) ← EN COURS
-- [ ] **Phase 3**: Scenario Generation + Sources de données
+- [x] **Phase 2**: Entity Detection (Fuzzy + Ollama)
+- [ ] **Phase 3**: Scenario Generation + Sources de données ← NEXT
 - [ ] **Phase 4**: Frontend complet
 - [ ] **Phase 5**: Neo4j + spaCy + Domaines étendus
 

@@ -24,6 +24,13 @@ from typing import Any
 
 from rapidfuzz import fuzz, process
 
+# Import Ollama client (optional, for intelligent detection)
+try:
+    from .ollama_client import OllamaClient, OllamaEntityDetector
+    OLLAMA_AVAILABLE = True
+except ImportError:
+    OLLAMA_AVAILABLE = False
+
 
 class EntityType(str, Enum):
     """Types of financial entities we can detect."""
@@ -274,9 +281,10 @@ class EntityDetector:
     """
     Detects financial entities from natural language text.
 
-    Uses a hybrid approach:
-    1. Fuzzy matching — Catches typos (PAE→PEA, assurnace→assurance)
-    2. Regex patterns — Extracts amounts, dates, rates
+    Uses a hybrid 3-layer approach:
+    1. Fuzzy matching — Fast, catches typos (PAE→PEA, assurnace→assurance)
+    2. Ollama LLM — Intelligent, for complex/ambiguous cases
+    3. Regex patterns — Extracts amounts, dates, rates
 
     Example usage:
         detector = EntityDetector()
@@ -285,9 +293,25 @@ class EntityDetector:
         # Note: "PAE" typo is corrected to "PEA"
     """
 
-    def __init__(self, fuzzy_threshold: int = FUZZY_THRESHOLD):
-        """Initialize with fuzzy matcher and regex patterns."""
+    def __init__(
+        self,
+        fuzzy_threshold: int = FUZZY_THRESHOLD,
+        use_ollama: bool = True,
+        ollama_model: str = "mistral-nemo"
+    ):
+        """Initialize with fuzzy matcher, Ollama client, and regex patterns."""
         self.fuzzy_matcher = FuzzyMatcher(threshold=fuzzy_threshold)
+        self.use_ollama = use_ollama and OLLAMA_AVAILABLE
+        self.ollama_detector = None
+
+        if self.use_ollama:
+            try:
+                client = OllamaClient(model=ollama_model)
+                if client.is_available():
+                    self.ollama_detector = OllamaEntityDetector(client)
+            except Exception:
+                self.ollama_detector = None
+
         self._setup_patterns()
 
     def _setup_patterns(self):
@@ -433,7 +457,16 @@ class EntityDetector:
             if entity:
                 entities.append(entity)
 
-        # Step 2: If no fuzzy matches, fall back to regex (for edge cases)
+        # Step 2: If no fuzzy matches or low confidence, try Ollama
+        avg_confidence = sum(e.confidence for e in entities) / len(entities) if entities else 0
+
+        if (not entities or avg_confidence < 0.7) and self.ollama_detector:
+            ollama_result = self._detect_with_ollama(text)
+            if ollama_result:
+                # Merge Ollama results with fuzzy results
+                entities = self._merge_detections(entities, ollama_result)
+
+        # Step 3: If still no matches, fall back to regex (for edge cases)
         if not entities:
             entities.extend(self._detect_envelopes(text, text_lower))
             entities.extend(self._detect_debts(text, text_lower))
@@ -495,6 +528,71 @@ class EntityDetector:
             confidence=confidence,
             source_text=matched_text,
         )
+
+    def _detect_with_ollama(self, text: str) -> list[DetectedEntity]:
+        """Use Ollama LLM for intelligent entity detection."""
+        if not self.ollama_detector:
+            return []
+
+        try:
+            result = self.ollama_detector.detect(text)
+            if "error" in result:
+                return []
+
+            entities = []
+            for entity_data in result.get("entities", []):
+                entity = self._ollama_entity_to_detected(entity_data)
+                if entity:
+                    entities.append(entity)
+
+            return entities
+        except Exception:
+            return []
+
+    def _ollama_entity_to_detected(self, data: dict) -> DetectedEntity | None:
+        """Convert Ollama response entity to DetectedEntity."""
+        type_map = {
+            "envelope": EntityType.ENVELOPE,
+            "debt": EntityType.DEBT,
+            "income": EntityType.INCOME,
+            "expense": EntityType.EXPENSE,
+            "status": EntityType.STATUS,
+            "property": EntityType.PROPERTY,
+            "project": EntityType.PROJECT,
+        }
+
+        entity_type = type_map.get(data.get("type", "").lower())
+        if not entity_type:
+            return None
+
+        return DetectedEntity(
+            type=entity_type,
+            subtype=data.get("subtype", "unknown"),
+            name=data.get("name", "Unknown"),
+            attributes=data.get("attributes", {}),
+            confidence=data.get("confidence", 0.8),
+            source_text=data.get("source_text", ""),
+        )
+
+    def _merge_detections(
+        self, fuzzy_entities: list[DetectedEntity], ollama_entities: list[DetectedEntity]
+    ) -> list[DetectedEntity]:
+        """Merge fuzzy and Ollama detections, preferring higher confidence."""
+        # Create a map by (type, subtype)
+        merged = {}
+
+        # Add fuzzy results first
+        for entity in fuzzy_entities:
+            key = (entity.type, entity.subtype.lower())
+            merged[key] = entity
+
+        # Add Ollama results, keeping higher confidence
+        for entity in ollama_entities:
+            key = (entity.type, entity.subtype.lower())
+            if key not in merged or entity.confidence > merged[key].confidence:
+                merged[key] = entity
+
+        return list(merged.values())
 
     def _extract_brokers(self, text: str, entities: list[DetectedEntity]) -> None:
         """Extract broker names for envelope entities using 'chez X' pattern."""

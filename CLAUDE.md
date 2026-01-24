@@ -70,12 +70,20 @@ Avant chaque tâche:
 ## Guidelines
 
 1. **English for code** — Variables, comments, commits
-2. **Simple when possible, complex when justified** — Évaluer les alternatives
-3. **Hybrid data approach:**
-   - YAML → Taux, seuils, config déclarative
-   - Python → Logique complexe, calculs conditionnels
-4. **Evidence-based probabilities** — Sources adaptées au domaine simulé
-5. **Document trade-offs** — Expliquer pourquoi une approche vs une autre
+2. **Simple when possible, complex when justified** — Évaluer alternatives
+3. **Hybrid data:** YAML (config) + Python (logique)
+4. **Evidence-based probabilities** — Sources adaptées au domaine
+5. **Document trade-offs**
+
+## Claude Code Optimizations
+
+- **Tab** = Toggle extended thinking
+- **Ctrl+B** = Background running agent
+- **/tasks** = See background agents
+- **/clear** = Fresh context (new topic)
+- **/compact** = Compress conversation
+- Parallel agents for independent tasks
+- Keep this file < 100 lines
 
 ---
-*Voir SPECS.md pour spécifications techniques détaillées*
+*SPECS.md pour détails techniques*

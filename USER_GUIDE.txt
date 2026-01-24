@@ -1,0 +1,145 @@
+================================================================================
+                    CLAUDE CODE - GUIDE DES BONNES PRATIQUES
+================================================================================
+
+Ce fichier est pour TOI (l'utilisateur), pas pour Claude.
+
+================================================================================
+RACCOURCIS ESSENTIELS
+================================================================================
+
+Tab         → Toggle extended thinking (reflexion approfondie)
+              QUAND: Taches complexes, debugging difficile, architecture
+              COMMENT: Appuie avant de poser ta question
+
+Ctrl+B      → Met l'agent actuel en arriere-plan
+              QUAND: Une tache longue tourne et tu veux continuer a discuter
+              COMMENT: Appuie PENDANT que l'agent travaille, pas apres
+
+Ctrl+O      → Toggle mode verbose (voir le raisonnement)
+              QUAND: Tu veux comprendre comment Claude reflechit
+
+Ctrl+C      → Annuler la commande en cours
+
+================================================================================
+COMMANDES SLASH
+================================================================================
+
+/tasks      → Voir tous les agents en arriere-plan
+              EXEMPLE: Apres Ctrl+B, utilise /tasks pour suivre la progression
+
+/clear      → Efface le contexte, repart a zero
+              QUAND: Tu changes completement de sujet
+              QUAND: Le contexte est pollue par des erreurs passees
+
+/compact    → Compresse la conversation (garde l'essentiel)
+              QUAND: "Context left" devient bas (<20%)
+
+/context    → Voir l'utilisation des tokens
+              QUAND: Tu veux savoir combien de contexte reste
+
+/help       → Liste toutes les commandes disponibles
+
+================================================================================
+OPTIMISATION DES TOKENS
+================================================================================
+
+1. CLAUDE.md court (<100 lignes)
+   - Seules les infos ESSENTIELLES pour Claude
+   - Vision, architecture, decisions actives
+   - PAS de documentation utilisateur
+
+2. Fichiers .md specialises par domaine
+   - .claude/context/financial.md  → Regles financieres
+   - .claude/context/detection.md  → Logique de detection
+   - Claude charge uniquement ce dont il a besoin
+
+3. Skills (chargement a la demande)
+   - Dossier .claude/skills/
+   - Se chargent uniquement quand invoques
+
+4. /clear entre sujets differents
+   - Evite de trainer du contexte inutile
+
+================================================================================
+AGENTS PARALLELES
+================================================================================
+
+QUAND UTILISER:
+- Recherches multiples independantes
+- Lecture de plusieurs fichiers
+- Taches qui ne dependent pas les unes des autres
+
+COMMENT:
+- Dis explicitement "lance ca en parallele"
+- Ou "fais X, Y et Z simultanement"
+- Claude peut spawner jusqu'a 7 agents
+
+EXEMPLE:
+"Recherche en parallele:
+ 1. Comment fonctionne le PEA fiscalement
+ 2. Les regles de l'assurance vie
+ 3. Le fonctionnement du PER"
+
+================================================================================
+EXTENDED THINKING (REFLEXION APPROFONDIE)
+================================================================================
+
+ACTIVE PAR DEFAUT depuis v2.0.0
+
+Toggle avec Tab:
+- ON  → Claude reflechit profondement (plus de tokens, meilleure qualite)
+- OFF → Reponses plus rapides, moins de reflexion
+
+QUAND L'ACTIVER:
+- Decisions d'architecture
+- Debugging complexe
+- Choix entre plusieurs approches
+- Planification de features
+
+QUAND LE DESACTIVER:
+- Questions simples
+- Taches repetitives
+- Quand tu veux aller vite
+
+================================================================================
+STRUCTURE DE PROJET RECOMMANDEE
+================================================================================
+
+project/
+├── CLAUDE.md              # Vision + decisions (court, <100 lignes)
+├── SPECS.md               # Specifications techniques detaillees
+├── .claude/
+│   ├── context/           # Contextes chargeables a la demande
+│   │   ├── financial.md
+│   │   ├── detection.md
+│   │   └── frontend.md
+│   ├── skills/            # Skills personnalises
+│   └── agents/            # Agents personnalises
+├── backend/
+├── frontend/
+└── docs/
+    └── USER_GUIDE.txt     # Ce fichier
+
+================================================================================
+CONSEILS GENERAUX
+================================================================================
+
+1. Sois explicite sur ce que tu veux
+   MAL:  "Fais le truc"
+   BIEN: "Implemente la detection floue avec rapidfuzz, teste avec des typos"
+
+2. Dis si tu veux du code ou juste de la recherche
+   "Recherche seulement, ne code pas encore"
+   "Code directement, je te fais confiance"
+
+3. Demande des alternatives
+   "Propose-moi 3 approches avec leurs trade-offs"
+
+4. Utilise /clear quand tu changes de sujet
+   Evite de polluer le contexte
+
+5. Sauvegarde les decisions importantes dans CLAUDE.md
+   Comme ca elles persistent entre les sessions
+
+================================================================================

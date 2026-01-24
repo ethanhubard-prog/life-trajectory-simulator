@@ -75,15 +75,5 @@ Avant chaque tâche:
 4. **Evidence-based probabilities** — Sources adaptées au domaine
 5. **Document trade-offs**
 
-## Claude Code Optimizations
-
-- **Tab** = Toggle extended thinking
-- **Ctrl+B** = Background running agent
-- **/tasks** = See background agents
-- **/clear** = Fresh context (new topic)
-- **/compact** = Compress conversation
-- Parallel agents for independent tasks
-- Keep this file < 100 lines
-
 ---
-*SPECS.md pour détails techniques*
+*SPECS.md pour détails techniques | USER_GUIDE.txt pour raccourcis*

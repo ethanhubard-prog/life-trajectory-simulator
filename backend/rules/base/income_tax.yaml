@@ -1,0 +1,140 @@
+# French Income Tax Rules (Impôt sur le Revenu)
+# 2024 tax brackets
+
+rule_set: income_tax_rules
+version: "2024"
+description: "French income tax brackets and social charges"
+
+rules:
+  - id: ir_bracket_0
+    name: "IR Bracket 0%"
+    description: "Income up to 11,294€ - no tax"
+    legal_source: "CGI Art. 197"
+    confidence: 0.99
+
+    conditions:
+      - field: "income.net_taxable"
+        operator: "less_or_equal"
+        value: 11294
+
+    effects:
+      - type: "tax"
+        name: "income_tax"
+        rate: 0.00
+        base: "income.net_taxable"
+        description: "0% bracket"
+
+  - id: ir_bracket_11
+    name: "IR Bracket 11%"
+    description: "Income from 11,295€ to 28,797€"
+    legal_source: "CGI Art. 197"
+    confidence: 0.99
+
+    conditions:
+      - field: "income.net_taxable"
+        operator: "greater_than"
+        value: 11294
+      - field: "income.net_taxable"
+        operator: "less_or_equal"
+        value: 28797
+
+    effects:
+      - type: "tax"
+        name: "income_tax"
+        rate: 0.11
+        base: "income.bracket_amount"
+        description: "11% on amount between 11,295€ and 28,797€"
+
+  - id: ir_bracket_30
+    name: "IR Bracket 30%"
+    description: "Income from 28,798€ to 82,341€"
+    legal_source: "CGI Art. 197"
+    confidence: 0.99
+
+    conditions:
+      - field: "income.net_taxable"
+        operator: "greater_than"
+        value: 28797
+      - field: "income.net_taxable"
+        operator: "less_or_equal"
+        value: 82341
+
+    effects:
+      - type: "tax"
+        name: "income_tax"
+        rate: 0.30
+        base: "income.bracket_amount"
+        description: "30% on amount between 28,798€ and 82,341€"
+
+  - id: ir_bracket_41
+    name: "IR Bracket 41%"
+    description: "Income from 82,342€ to 177,106€"
+    legal_source: "CGI Art. 197"
+    confidence: 0.99
+
+    conditions:
+      - field: "income.net_taxable"
+        operator: "greater_than"
+        value: 82341
+      - field: "income.net_taxable"
+        operator: "less_or_equal"
+        value: 177106
+
+    effects:
+      - type: "tax"
+        name: "income_tax"
+        rate: 0.41
+        base: "income.bracket_amount"
+        description: "41% on amount between 82,342€ and 177,106€"
+
+  - id: ir_bracket_45
+    name: "IR Bracket 45%"
+    description: "Income above 177,106€"
+    legal_source: "CGI Art. 197"
+    confidence: 0.99
+
+    conditions:
+      - field: "income.net_taxable"
+        operator: "greater_than"
+        value: 177106
+
+    effects:
+      - type: "tax"
+        name: "income_tax"
+        rate: 0.45
+        base: "income.bracket_amount"
+        description: "45% on amount above 177,106€"
+
+  - id: social_charges_salary
+    name: "Social charges on salary"
+    description: "CSG/CRDS already deducted from net salary"
+    legal_source: "CSS Art. L136-1"
+    confidence: 0.99
+
+    conditions:
+      - field: "income.type"
+        operator: "equals"
+        value: "salary"
+
+    effects:
+      - type: "info"
+        name: "social_charges_included"
+        description: "Social charges (≈22%) already deducted from gross to get net salary"
+
+  - id: flat_tax_default
+    name: "Flat Tax (PFU)"
+    description: "Default 30% flat tax on capital gains and dividends"
+    legal_source: "CGI Art. 200 A"
+    confidence: 0.99
+
+    conditions:
+      - field: "income.type"
+        operator: "in"
+        value: ["capital_gains", "dividends", "interest"]
+
+    effects:
+      - type: "tax"
+        name: "flat_tax"
+        rate: 0.30
+        base: "income.amount"
+        description: "PFU 30% (12.8% IR + 17.2% PS)"

@@ -1,0 +1,86 @@
+# PEA (Plan d'Épargne en Actions) Tax Rules
+# French equity savings plan with tax advantages after 5 years
+
+rule_set: pea_rules
+version: "2024"
+description: "French PEA tax rules - CGI Art. 157-5° bis"
+
+rules:
+  - id: pea_before_5_years
+    name: "PEA withdrawal before 5 years"
+    description: "Early withdrawal triggers flat tax and closes the PEA"
+    legal_source: "CGI Art. 157-5° bis"
+    confidence: 0.99
+
+    conditions:
+      - field: "envelope.type"
+        operator: "equals"
+        value: "PEA"
+      - field: "envelope.age_years"
+        operator: "less_than"
+        value: 5
+      - field: "event.type"
+        operator: "equals"
+        value: "withdrawal"
+
+    effects:
+      - type: "tax"
+        name: "flat_tax"
+        rate: 0.30
+        base: "withdrawal.gains_portion"
+        description: "PFU 30% (12.8% IR + 17.2% PS) on gains"
+      - type: "envelope_action"
+        action: "close"
+        description: "PEA is closed upon early withdrawal"
+
+    exceptions:
+      - field: "holder.situation"
+        operator: "in"
+        value: ["invalidité", "licenciement", "retraite_anticipée"]
+
+  - id: pea_after_5_years
+    name: "PEA withdrawal after 5 years"
+    description: "Withdrawal after fiscal maturity - only social charges apply"
+    legal_source: "CGI Art. 157-5° bis"
+    confidence: 0.99
+
+    conditions:
+      - field: "envelope.type"
+        operator: "equals"
+        value: "PEA"
+      - field: "envelope.age_years"
+        operator: "greater_or_equal"
+        value: 5
+      - field: "event.type"
+        operator: "equals"
+        value: "withdrawal"
+
+    effects:
+      - type: "tax"
+        name: "social_charges_only"
+        rate: 0.172
+        base: "withdrawal.gains_portion"
+        description: "Prélèvements sociaux only (17.2%) - no income tax"
+      - type: "envelope_action"
+        action: "partial_withdrawal_allowed"
+        description: "PEA remains open, partial withdrawals allowed"
+
+  - id: pea_contribution_limit
+    name: "PEA contribution ceiling"
+    description: "Maximum contribution limit for PEA"
+    legal_source: "CGI Art. 163 quinquies D"
+    confidence: 0.99
+
+    conditions:
+      - field: "envelope.type"
+        operator: "equals"
+        value: "PEA"
+      - field: "event.type"
+        operator: "equals"
+        value: "contribution"
+
+    effects:
+      - type: "limit"
+        name: "contribution_ceiling"
+        amount: 150000
+        description: "Maximum total contributions: 150,000€"

@@ -1,0 +1,65 @@
+# Test Profile: Young professional transitioning from studies to work
+# Use this for development and testing
+
+user_id: test_student_001
+description: "Young professional finishing studies, transitioning to employment"
+
+profile:
+  age: 24
+  location: FR
+
+status:
+  current: student
+  graduation_date: "2027-01-15"
+
+income:
+  - type: salary
+    name: "Future CDI salary"
+    monthly_amount: 3200  # Net after social charges
+    start_date: "2027-02-01"
+
+envelopes:
+  - type: PEA
+    broker: "Yomoni"
+    current_value: 58416
+    total_contributions: 42416
+    gains: 16000
+    opening_date: "2021-07-01"
+    # Maturity date: 2026-07-01 (5 years)
+
+debts:
+  - type: student_loan
+    name: "Prêt étudiant"
+    initial_amount: 50000
+    remaining_amount: 50000
+    interest_rate: 0.01  # 1%
+    start_date: "2022-09-01"
+    deferral_end: "2027-01-15"  # End of studies
+    monthly_payment: 438  # After deferral
+    term_months: 120
+
+goals:
+  - type: financial_independence
+    target_passive_income: 3000
+    description: "Enough passive income to cover basic expenses"
+
+  - type: project
+    name: "Akiya Japan"
+    description: "Buy and renovate an abandoned house in Japan"
+    target_date: "2028-01-01"
+    estimated_cost: 50000
+
+policies:
+  lifestyle_level: 2  # Modest during debt repayment
+  savings_rate: 0.30  # 30% savings rate
+  risk_tolerance: 4   # Relatively aggressive (young)
+
+# Expected simulation checkpoints
+expected_outcomes:
+  - date: "2027-07-01"
+    description: "PEA reaches fiscal maturity"
+    check: "pea_maturity_event"
+
+  - date: "2027-02-01"
+    description: "Student loan deferral ends, payments begin"
+    check: "debt_payment_starts"
